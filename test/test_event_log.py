@@ -5,7 +5,7 @@ import pytest
 
 from elkm1_lib.const import ElkRPStatus
 from elkm1_lib.elk import Elk
-from elkm1_lib.event_log import EventLog
+from elkm1_lib.event_log import EventLog, EventLogBusyError
 from elkm1_lib.message import MessageEncode, ld_encode
 
 from .util import rx_msg
@@ -20,7 +20,22 @@ def event_log(notifier):
     connection = Mock()
     connection.is_connected.return_value = True
     connection.is_paused.return_value = False
+
+    def send_tracked(message):
+        loop = asyncio.get_running_loop()
+        written = loop.create_future()
+        written.set_result(None)
+        loop.call_soon(connection.send, message)
+        return written
+
+    connection.send_tracked.side_effect = send_tracked
     return EventLog(connection, notifier)
+
+
+def assert_no_request_handlers(event_log, notifier):
+    assert notifier._observers["LD"] == [event_log._drain_expired_entry]
+    assert notifier._observers["disconnected"] == [event_log._connection_reset]
+    assert notifier._observers["RP"] == []
 
 
 @pytest.mark.parametrize("index", [1, 511])
@@ -81,11 +96,15 @@ async def test_history_does_not_update_live_area(monkeypatch):
     log_message(elk._notifier, 0, event=1174)
     live_log = elk.areas[0].last_log
     observer.reset_mock()
-    monkeypatch.setattr(
-        elk.connection,
-        "send",
-        Mock(side_effect=lambda message: log_message(elk._notifier, 1)),
-    )
+
+    def send_tracked(message):
+        loop = asyncio.get_running_loop()
+        written = loop.create_future()
+        written.set_result(None)
+        loop.call_soon(log_message, elk._notifier, 1)
+        return written
+
+    monkeypatch.setattr(elk.connection, "send_tracked", send_tracked)
 
     entries = await elk.async_get_event_log(1, 1)
 
@@ -99,11 +118,15 @@ async def test_history_and_live_updates_can_interleave(monkeypatch):
     monkeypatch.setattr(elk.connection, "is_connected", Mock(return_value=True))
     monkeypatch.setattr(elk.connection, "is_paused", Mock(return_value=False))
 
-    def reply(message):
-        log_message(elk._notifier, 0, event=1174)
-        log_message(elk._notifier, 1, event=1173)
+    def send_tracked(message):
+        loop = asyncio.get_running_loop()
+        written = loop.create_future()
+        written.set_result(None)
+        loop.call_soon(log_message, elk._notifier, 0, 1174)
+        loop.call_soon(log_message, elk._notifier, 1, 1173)
+        return written
 
-    monkeypatch.setattr(elk.connection, "send", Mock(side_effect=reply))
+    monkeypatch.setattr(elk.connection, "send_tracked", send_tracked)
     entries = await elk.async_get_event_log(1, 1)
     assert entries[0]["event"] == 1173
     assert elk.areas[0].last_log["event"] == 1174
@@ -123,9 +146,7 @@ async def test_timeout_cleans_up_handlers(event_log, notifier, monkeypatch):
     monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 0.001)
     with pytest.raises(TimeoutError):
         await event_log.get(1, 1)
-    assert notifier._observers["LD"] == []
-    assert notifier._observers["disconnected"] == []
-    assert notifier._observers["RP"] == []
+    assert_no_request_handlers(event_log, notifier)
 
 
 async def test_late_reply_does_not_complete_another_request(
@@ -134,6 +155,8 @@ async def test_late_reply_does_not_complete_another_request(
     monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 0.001)
     with pytest.raises(TimeoutError):
         await event_log.get(1, 1)
+
+    monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 5)
 
     def reply(message):
         log_message(notifier, 1)
@@ -145,12 +168,10 @@ async def test_late_reply_does_not_complete_another_request(
 
 
 async def test_send_failure_cleans_up_handlers(event_log, notifier):
-    event_log._connection.send.side_effect = OSError("write failed")
+    event_log._connection.send_tracked.side_effect = OSError("write failed")
     with pytest.raises(OSError, match="write failed"):
         await event_log.get(1, 1)
-    assert notifier._observers["LD"] == []
-    assert notifier._observers["disconnected"] == []
-    assert notifier._observers["RP"] == []
+    assert_no_request_handlers(event_log, notifier)
 
 
 async def test_cancel_cleans_up_handlers_and_unlocks(event_log, notifier):
@@ -159,9 +180,8 @@ async def test_cancel_cleans_up_handlers_and_unlocks(event_log, notifier):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert notifier._observers["LD"] == []
-    assert notifier._observers["disconnected"] == []
-    assert notifier._observers["RP"] == []
+    assert_no_request_handlers(event_log, notifier)
+    log_message(notifier, 1)
     event_log._connection.send.side_effect = lambda message: log_message(notifier, 1)
     assert len(await event_log.get(1, 1)) == 1
 
@@ -176,7 +196,7 @@ async def test_cancelling_waiter_does_not_cancel_active_read(event_log, notifier
         await waiting
     log_message(notifier, 1)
     assert [entry["index"] for entry in await active] == [1]
-    assert notifier._observers["LD"] == []
+    assert_no_request_handlers(event_log, notifier)
 
 
 @pytest.mark.parametrize("reason", ["disconnected", "remote-programming"])
@@ -190,7 +210,33 @@ async def test_connection_change_aborts_read(event_log, notifier, reason):
     event_log._connection.send.side_effect = change_connection
     with pytest.raises(ConnectionError):
         await event_log.get(1, 1)
-    assert notifier._observers["LD"] == []
+    assert_no_request_handlers(event_log, notifier)
+
+
+async def test_expired_index_is_quarantined_until_reply(
+    event_log, notifier, monkeypatch
+):
+    monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 0.001)
+    with pytest.raises(TimeoutError):
+        await event_log.get(1, 1)
+    with pytest.raises(EventLogBusyError):
+        await event_log.get(1, 1)
+    assert event_log._connection.send.call_count == 1
+
+    log_message(notifier, 1)
+    monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 5)
+    event_log._connection.send.side_effect = lambda message: log_message(notifier, 1)
+    assert len(await event_log.get(1, 1)) == 1
+
+
+async def test_reconnect_clears_expired_index(event_log, notifier, monkeypatch):
+    monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 0.001)
+    with pytest.raises(TimeoutError):
+        await event_log.get(1, 1)
+    notifier.notify("disconnected", {})
+    monkeypatch.setattr("elkm1_lib.event_log.EVENT_LOG_RESPONSE_TIMEOUT", 5)
+    event_log._connection.send.side_effect = lambda message: log_message(notifier, 1)
+    assert len(await event_log.get(1, 1)) == 1
 
 
 async def test_simultaneous_reads_are_serialized(event_log, notifier):

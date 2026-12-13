@@ -203,6 +203,14 @@ class KeypadKeys(Enum):
     DATA_KEY_MODE = 28
 
 
+class KeypadLedState(Enum):
+    """Function-key illumination reported by a keypad."""
+
+    OFF = 0
+    ON = 1
+    BLINKING = 2
+
+
 class FunctionKeys(Enum):
     """From KF: Which function key pressed"""
 

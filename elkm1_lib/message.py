@@ -33,6 +33,7 @@ from .const import (
     ChimeMode,
     ElkRPStatus,
     FunctionKeys,
+    KeypadLedState,
     Max,
     SettingFormat,
     ThermostatFan,
@@ -193,7 +194,15 @@ def ka_decode(msg: str) -> dict[str, Any]:
 
 def kc_decode(msg: str) -> dict[str, Any]:
     """KC: Keypad key change."""
-    return {"keypad": int(msg[4:6]) - 1, "key": int(msg[6:8])}
+    return {
+        "keypad": int(msg[4:6]) - 1,
+        "key": int(msg[6:8]),
+        "function_key_leds": (
+            tuple(KeypadLedState(int(value)) for value in msg[8:14])
+            if int(msg[:2], 16) >= 0x11
+            else None
+        ),
+    }
 
 
 def kf_decode(msg: str) -> dict[str, Any]:
@@ -501,6 +510,13 @@ def kf_encode(
 ) -> MessageEncode:
     """kf: Function Key Press."""
     return MessageEncode(f"09kf{keypad + 1:02}{functionkey.value}00", "KF")
+
+
+def kc_encode(keypad: int) -> MessageEncode:
+    """kc: Request function-key illumination for a zero-based keypad."""
+    if isinstance(keypad, bool) or not isinstance(keypad, int) or not 0 <= keypad < 16:
+        raise ValueError("Keypad index must be between 0 and 15")
+    return MessageEncode(f"08kc{keypad + 1:02}00", "KC")
 
 
 def lw_encode() -> MessageEncode:

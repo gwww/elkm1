@@ -519,6 +519,13 @@ def kc_encode(keypad: int) -> MessageEncode:
     return MessageEncode(f"08kc{keypad + 1:02}00", "KC")
 
 
+def ld_encode(index: int) -> MessageEncode:
+    """ld: Request a stored log entry, from newest (1) to oldest (511)."""
+    if isinstance(index, bool) or not isinstance(index, int) or not 1 <= index <= 511:
+        raise ValueError("Log index must be between 1 and 511")
+    return MessageEncode(f"09ld{index:03}00", "LD")
+
+
 def lw_encode() -> MessageEncode:
     """lw: Get temperature data."""
     return MessageEncode("06lw00", "LW")

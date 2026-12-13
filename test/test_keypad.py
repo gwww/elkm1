@@ -70,7 +70,7 @@ def test_old_keypad_message_preserves_illumination(keypads, notifier):
 
 
 def test_invalid_illumination_is_rejected(keypads, notifier):
-    with pytest.raises(ValueError, match="Cannot decode"):
+    with pytest.raises(ValueError, match="KeypadLedState"):
         rx_msg("KC", "01003010000", notifier)
     assert keypads[0].function_key_leds is None
 

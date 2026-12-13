@@ -194,14 +194,16 @@ def ka_decode(msg: str) -> dict[str, Any]:
 
 def kc_decode(msg: str) -> dict[str, Any]:
     """KC: Keypad key change."""
+    return {"keypad": int(msg[4:6]) - 1, "key": int(msg[6:8])}
+
+
+def kc_leds_decode(msg: str) -> dict[str, Any] | None:
+    """Read illumination metadata without changing the public KC callback."""
+    if int(msg[:2], 16) < 0x11:
+        return None
     return {
-        "keypad": int(msg[4:6]) - 1,
-        "key": int(msg[6:8]),
-        "function_key_leds": (
-            tuple(KeypadLedState(int(value)) for value in msg[8:14])
-            if int(msg[:2], 16) >= 0x11
-            else None
-        ),
+        **kc_decode(msg),
+        "function_key_leds": tuple(KeypadLedState(int(value)) for value in msg[8:14]),
     }
 
 

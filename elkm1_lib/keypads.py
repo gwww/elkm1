@@ -40,6 +40,7 @@ class Keypads(Elements[Keypad]):
         notifier.attach("IC", self._ic_handler)
         notifier.attach("KA", self._ka_handler)
         notifier.attach("KC", self._kc_handler)
+        notifier.attach("keypad_leds", self._keypad_leds_handler)
         notifier.attach("KF", self._kf_handler)
         notifier.attach("LW", self._lw_handler)
         notifier.attach("ST", self._st_handler)
@@ -67,24 +68,25 @@ class Keypads(Elements[Keypad]):
                 keypad.setattr("area", keypad_areas[keypad.index], True)
                 keypad.get_function_key_leds()
 
-    def _kc_handler(
+    def _keypad_leds_handler(
         self,
         keypad: int,
         key: int,
-        function_key_leds: tuple[KeypadLedState, ...] | None = None,
+        function_key_leds: tuple[KeypadLedState, ...],
     ) -> None:
         """Update illumination without generating a keypress for status replies."""
-        keypad_element = self.elements[keypad]
-        if function_key_leds is not None:
-            keypad_element.setattr(
-                "function_key_leds", function_key_leds, key == KeypadKeys.NO_KEY.value
-            )
+        self.elements[keypad].setattr(
+            "function_key_leds", function_key_leds, key == KeypadKeys.NO_KEY.value
+        )
 
+    def _kc_handler(self, keypad: int, key: int) -> None:
+        """Update the most recently pressed keypad key."""
         # Ignore NO_KEY as it is not a key press
         if key == KeypadKeys.NO_KEY.value:
             return
 
         # Force a change notification
+        keypad_element = self.elements[keypad]
         keypad_element.last_keypress = None
         try:
             name = KeypadKeys(key).name

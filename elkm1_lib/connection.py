@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from serial_asyncio_fast import open_serial_connection
 
-from .message import MessageEncode, decode, get_elk_command
+from .message import MessageEncode, decode, get_elk_command, kc_leds_decode
 from .notify import Notifier
 from .util import parse_url
 
@@ -98,6 +98,11 @@ class Connection:
                 try:
                     decoded = decode(line)
                     if decoded:
+                        if (
+                            decoded[0] == "KC"
+                            and (illumination := kc_leds_decode(line)) is not None
+                        ):
+                            self._notifier.notify("keypad_leds", illumination)
                         self._notifier.notify(decoded[0], decoded[1])
                 except (ValueError, AttributeError) as exc:
                     LOG.error("Invalid message '%s'", data, exc_info=exc)

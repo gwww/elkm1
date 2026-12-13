@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from .connection import Connection
-from .const import ElkRPStatus
+from .const import ElkRPStatus, SystemTrouble
 from .elements import Element
 from .message import lw_encode, rw_encode, sp_encode, ss_encode, sw_encode, vn_encode
 from .notify import Notifier
@@ -21,6 +21,7 @@ class Panel(Element):
         self.xep_version = None
         self.remote_programming_status = 0
         self.system_trouble_status = ""
+        self.system_troubles: dict[SystemTrouble, int | None] = {}
         self.temperature_units = None
         self.user_code_length = None
         self._configured = True
@@ -63,38 +64,52 @@ class Panel(Element):
         self.setattr("real_time_clock", real_time_clock, True)
 
     def _ss_handler(self, system_trouble_status: str) -> None:
-        def _get_status(index: int, trouble: str, zone_encoded: bool = False) -> None:
-            if system_trouble_status[index] != "0":
+        def _get_status(
+            condition: SystemTrouble, trouble: str, zone_encoded: bool = False
+        ) -> None:
+            if system_trouble_status[condition.value] != "0":
                 if zone_encoded:
-                    zone = ord(system_trouble_status[index]) - 0x30
+                    zone = ord(system_trouble_status[condition.value]) - 0x30
+                    troubles[condition] = zone
                     statuses.append(f"{trouble} zone {zone}")
                 else:
+                    troubles[condition] = None
                     statuses.append(trouble)
 
+        troubles: dict[SystemTrouble, int | None] = {}
         statuses: list[str] = []
-        _get_status(0, "AC Fail")
-        _get_status(1, "Box Tamper", True)
-        _get_status(2, "Fail To Communicate")
-        _get_status(3, "EEProm Memory Error")
-        _get_status(4, "Low Battery Control")
-        _get_status(5, "Transmitter Low Battery", True)
-        _get_status(6, "Over Current")
-        _get_status(7, "Telephone Fault")
-        _get_status(9, "Output 2")
-        _get_status(10, "Missing Keypad")
-        _get_status(11, "Zone Expander")
-        _get_status(12, "Output Expander")
-        _get_status(14, "ELKRP Remote Access")
-        _get_status(16, "Common Area Not Armed")
-        _get_status(17, "Flash Memory Error")
-        _get_status(18, "Security Alert", True)
-        _get_status(19, "Serial Port Expander")
-        _get_status(20, "Lost Transmitter", True)
-        _get_status(21, "GE Smoke CleanMe")
-        _get_status(22, "Ethernet")
-        _get_status(31, "Display Message In Keypad Line 1")
-        _get_status(32, "Display Message In Keypad Line 2")
-        _get_status(33, "Fire", True)
+        _get_status(SystemTrouble.AC_FAIL, "AC Fail")
+        _get_status(SystemTrouble.BOX_TAMPER, "Box Tamper", True)
+        _get_status(SystemTrouble.FAIL_TO_COMMUNICATE, "Fail To Communicate")
+        _get_status(SystemTrouble.EEPROM_MEMORY_ERROR, "EEProm Memory Error")
+        _get_status(SystemTrouble.LOW_BATTERY_CONTROL, "Low Battery Control")
+        _get_status(
+            SystemTrouble.TRANSMITTER_LOW_BATTERY, "Transmitter Low Battery", True
+        )
+        _get_status(SystemTrouble.OVER_CURRENT, "Over Current")
+        _get_status(SystemTrouble.TELEPHONE_FAULT, "Telephone Fault")
+        _get_status(SystemTrouble.OUTPUT_2, "Output 2")
+        _get_status(SystemTrouble.MISSING_KEYPAD, "Missing Keypad")
+        _get_status(SystemTrouble.ZONE_EXPANDER, "Zone Expander")
+        _get_status(SystemTrouble.OUTPUT_EXPANDER, "Output Expander")
+        _get_status(SystemTrouble.ELKRP_REMOTE_ACCESS, "ELKRP Remote Access")
+        _get_status(SystemTrouble.COMMON_AREA_NOT_ARMED, "Common Area Not Armed")
+        _get_status(SystemTrouble.FLASH_MEMORY_ERROR, "Flash Memory Error")
+        _get_status(SystemTrouble.SECURITY_ALERT, "Security Alert", True)
+        _get_status(SystemTrouble.SERIAL_PORT_EXPANDER, "Serial Port Expander")
+        _get_status(SystemTrouble.LOST_TRANSMITTER, "Lost Transmitter", True)
+        _get_status(SystemTrouble.GE_SMOKE_CLEANME, "GE Smoke CleanMe")
+        _get_status(SystemTrouble.ETHERNET, "Ethernet")
+        _get_status(
+            SystemTrouble.DISPLAY_MESSAGE_IN_KEYPAD_LINE_1,
+            "Display Message In Keypad Line 1",
+        )
+        _get_status(
+            SystemTrouble.DISPLAY_MESSAGE_IN_KEYPAD_LINE_2,
+            "Display Message In Keypad Line 2",
+        )
+        _get_status(SystemTrouble.FIRE, "Fire", True)
+        self.setattr("system_troubles", troubles, False)
         self.setattr("system_trouble_status", ", ".join(statuses), True)
 
     def _rp_handler(self, remote_programming_status: ElkRPStatus) -> None:

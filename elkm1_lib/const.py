@@ -417,6 +417,34 @@ class SettingFormat(Enum):
     TIME_OF_DAY = 2
 
 
+class SystemTrouble(Enum):
+    """Trouble conditions indexed by their position in the SS message."""
+
+    AC_FAIL = 0
+    BOX_TAMPER = 1
+    FAIL_TO_COMMUNICATE = 2
+    EEPROM_MEMORY_ERROR = 3
+    LOW_BATTERY_CONTROL = 4
+    TRANSMITTER_LOW_BATTERY = 5
+    OVER_CURRENT = 6
+    TELEPHONE_FAULT = 7
+    OUTPUT_2 = 9
+    MISSING_KEYPAD = 10
+    ZONE_EXPANDER = 11
+    OUTPUT_EXPANDER = 12
+    ELKRP_REMOTE_ACCESS = 14
+    COMMON_AREA_NOT_ARMED = 16
+    FLASH_MEMORY_ERROR = 17
+    SECURITY_ALERT = 18
+    SERIAL_PORT_EXPANDER = 19
+    LOST_TRANSMITTER = 20
+    GE_SMOKE_CLEANME = 21
+    ETHERNET = 22
+    DISPLAY_MESSAGE_IN_KEYPAD_LINE_1 = 31
+    DISPLAY_MESSAGE_IN_KEYPAD_LINE_2 = 32
+    FIRE = 33
+
+
 class ElkRPStatus(Enum):
     """Elk remote programming status."""
 

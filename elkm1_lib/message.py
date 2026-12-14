@@ -33,6 +33,7 @@ from .const import (
     ChimeMode,
     ElkRPStatus,
     FunctionKeys,
+    KeypadLedState,
     Max,
     SettingFormat,
     ThermostatFan,
@@ -194,6 +195,16 @@ def ka_decode(msg: str) -> dict[str, Any]:
 def kc_decode(msg: str) -> dict[str, Any]:
     """KC: Keypad key change."""
     return {"keypad": int(msg[4:6]) - 1, "key": int(msg[6:8])}
+
+
+def kc_leds_decode(msg: str) -> dict[str, Any] | None:
+    """Read illumination metadata without changing the public KC callback."""
+    if int(msg[:2], 16) < 0x11:
+        return None
+    return {
+        **kc_decode(msg),
+        "function_key_leds": tuple(KeypadLedState(int(value)) for value in msg[8:14]),
+    }
 
 
 def kf_decode(msg: str) -> dict[str, Any]:
@@ -501,6 +512,20 @@ def kf_encode(
 ) -> MessageEncode:
     """kf: Function Key Press."""
     return MessageEncode(f"09kf{keypad + 1:02}{functionkey.value}00", "KF")
+
+
+def kc_encode(keypad: int) -> MessageEncode:
+    """kc: Request function-key illumination for a zero-based keypad."""
+    if isinstance(keypad, bool) or not isinstance(keypad, int) or not 0 <= keypad < 16:
+        raise ValueError("Keypad index must be between 0 and 15")
+    return MessageEncode(f"08kc{keypad + 1:02}00", "KC")
+
+
+def ld_encode(index: int) -> MessageEncode:
+    """ld: Request a stored log entry, from newest (1) to oldest (511)."""
+    if isinstance(index, bool) or not isinstance(index, int) or not 1 <= index <= 511:
+        raise ValueError("Log index must be between 1 and 511")
+    return MessageEncode(f"09ld{index:03}00", "LD")
 
 
 def lw_encode() -> MessageEncode:

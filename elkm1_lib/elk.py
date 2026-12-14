@@ -9,6 +9,7 @@ from typing import Any
 from .areas import Areas
 from .connection import Connection
 from .counters import Counters
+from .event_log import EventLog
 from .keypads import Keypads
 from .lights import Lights
 from .message import MessageEncode, MsgHandler, ua_encode
@@ -44,6 +45,7 @@ class Elk:
         self._notifier = Notifier()
         self._connection = Connection(config["url"], self._notifier)
         self._logged_in = False
+        self._event_log = EventLog(self._connection, self._notifier)
 
         # Setup for all the types of elements tracked
         if "element_list" in config:
@@ -151,3 +153,9 @@ class Elk:
     def send(self, msg: MessageEncode) -> None:
         """Helper to connection send."""
         self._connection.send(msg)
+
+    async def async_get_event_log(
+        self, start: int = 1, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        """Read stored log entries without changing live area state."""
+        return await self._event_log.get(start, limit)

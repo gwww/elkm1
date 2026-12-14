@@ -6,12 +6,13 @@ import asyncio
 import logging
 from asyncio import timeout as asyncio_timeout
 from collections import deque
+from contextlib import suppress
 from functools import reduce
 from typing import Any, NamedTuple
 
 from serial_asyncio_fast import open_serial_connection
 
-from .message import MessageEncode, decode, get_elk_command
+from .message import MessageEncode, decode, get_elk_command, kc_leds_decode
 from .notify import Notifier
 from .util import parse_url
 
@@ -27,6 +28,7 @@ class QueuedWrite(NamedTuple):
     response_cmd: str | None
     timeout: float = 5.0
     raw: bool = False
+    written: asyncio.Future[None] | None = None
 
 
 class Connection:
@@ -98,6 +100,11 @@ class Connection:
                 try:
                     decoded = decode(line)
                     if decoded:
+                        if (
+                            decoded[0] == "KC"
+                            and (illumination := kc_leds_decode(line)) is not None
+                        ):
+                            self._notifier.notify("keypad_leds", illumination)
                         self._notifier.notify(decoded[0], decoded[1])
                 except (ValueError, AttributeError) as exc:
                     LOG.error("Invalid message '%s'", data, exc_info=exc)
@@ -111,6 +118,8 @@ class Connection:
                 msg = q_entry.msg + "\r\n"
             LOG.debug("write_data '%s'", msg[:-2])
             self._writer.write((msg).encode())  # type: ignore
+            if q_entry.written is not None and not q_entry.written.done():
+                q_entry.written.set_result(None)
 
         async def await_msg_response() -> None:
             self._awaiting_response_command = q_entry.response_cmd
@@ -130,7 +139,17 @@ class Connection:
             self._check_write_queue.clear()
             if self._write_queue:
                 q_entry = self._write_queue.popleft()
-                await write_msg()
+                if q_entry.written is not None and q_entry.written.done():
+                    continue
+                try:
+                    await write_msg()
+                except (OSError, RuntimeError):
+                    if q_entry.written is not None and not q_entry.written.done():
+                        q_entry.written.set_exception(
+                            ConnectionError("Panel write failed")
+                        )
+                    self.disconnect("write failed")
+                    raise
                 if q_entry.response_cmd:
                     await await_msg_response()
 
@@ -147,6 +166,26 @@ class Connection:
         """Send a message to Elk."""
         self._send(QueuedWrite(msg.message, msg.response_command), priority_send)
 
+    def send_tracked(self, msg: MessageEncode) -> asyncio.Future[None]:
+        """Queue a message and signal when it is written; cancellation withdraws it."""
+        if not self.is_connected() or self.is_paused():
+            raise ConnectionError("Panel is disconnected or paused")
+        written: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        entry = QueuedWrite(msg.message, msg.response_command, written=written)
+
+        def remove_queued_entry(_future: asyncio.Future[None]) -> None:
+            with suppress(ValueError):
+                self._write_queue.remove(entry)
+
+        written.add_done_callback(remove_queued_entry)
+        self._send(entry, False)
+        return written
+
+    def _fail_tracked_writes(self, reason: str) -> None:
+        for entry in self._write_queue:
+            if entry.written is not None and not entry.written.done():
+                entry.written.set_exception(ConnectionError(reason))
+
     def send_raw(self, msg: str) -> None:
         """Send a raw message to Elk (no checksum will be added)."""
         self._send(QueuedWrite(msg, None, raw=True), False)
@@ -157,6 +196,7 @@ class Connection:
 
     def pause(self) -> None:
         """Pause the connection from sending/receiving."""
+        self._fail_tracked_writes("Panel is paused")
         self._write_queue.clear()
         self._paused = True
 
@@ -177,6 +217,7 @@ class Connection:
         if self._writer:
             self._writer.close()
             self._writer = None
+        self._fail_tracked_writes("Panel disconnected")
         for task in self._tasks:
             task.cancel()
         self._tasks = set()

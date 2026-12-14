@@ -132,6 +132,8 @@ class Areas(Elements[Area]):
 
     # ElkM1 global setting G35 must be set for LD messages to be sent
     def _ld_handler(self, area: int, log: dict[str, Any]) -> None:
+        if log["index"] != 0:
+            return
         if log["event"] in [1173, 1174]:
             # arm/disarm log (YAGNI - decode number for more log types when needed)
             log["user_number"] = log["number"]

@@ -21,6 +21,7 @@ class Panel(Element):
         self.xep_version = None
         self.remote_programming_status = 0
         self.system_trouble_status = ""
+        # Active conditions; zone-encoded values stay one-based to match the text.
         self.system_troubles: dict[SystemTrouble, int | None] = {}
         self.temperature_units = None
         self.user_code_length = None

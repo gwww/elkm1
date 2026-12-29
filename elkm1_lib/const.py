@@ -129,6 +129,7 @@ class AlarmState(Enum):
     FIRE_SUPERVISORY = "A"
     VERIFY_FIRE = "B"
     UNSUPERVISED_ZONE_TROUBLE = "U"
+    FIRE_TROUBLE = "d"
 
 
 class ArmLevel(Enum):

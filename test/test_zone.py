@@ -2,7 +2,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from elkm1_lib.const import ZoneLogicalStatus, ZonePhysicalStatus, ZoneType
+from elkm1_lib.const import (
+    SystemTrouble,
+    ZoneLogicalStatus,
+    ZonePhysicalStatus,
+    ZoneType,
+)
+from elkm1_lib.panel import Panel
 from elkm1_lib.zones import Zones
 
 from .util import rx_msg
@@ -44,3 +50,98 @@ def test_zone_alarm_state(zones, notifier):
 def test_zone_voltage(zones, notifier):
     rx_msg("ZV", "123072", notifier)
     assert zones[122].voltage == pytest.approx(7.2)
+
+
+def test_zone_system_troubles_snapshot_and_callbacks(zones, notifier):
+    panel = Panel(Mock(), notifier)
+    zone_a, zone_b = zones[0], zones[106]
+    callback_a, callback_b = Mock(), Mock()
+    zone_a.add_callback(callback_a)
+    zone_b.add_callback(callback_b)
+
+    def receive(conditions):
+        status = list("0" * 34)
+        for condition, zone_number in conditions.items():
+            status[condition.value] = (
+                "1" if zone_number is None else chr(0x30 + zone_number)
+            )
+        rx_msg("SS", "".join(status), notifier)
+
+    assert zone_a.system_troubles == []
+    assert zone_b.system_troubles == []
+    receive(
+        {
+            SystemTrouble.AC_FAIL: None,
+            SystemTrouble.BOX_TAMPER: 1,
+            SystemTrouble.TRANSMITTER_LOW_BATTERY: 1,
+            SystemTrouble.SECURITY_ALERT: 1,
+            SystemTrouble.LOST_TRANSMITTER: 107,
+            SystemTrouble.FIRE: 107,
+        }
+    )
+    assert zone_a.system_troubles == [
+        SystemTrouble.BOX_TAMPER,
+        SystemTrouble.TRANSMITTER_LOW_BATTERY,
+        SystemTrouble.SECURITY_ALERT,
+    ]
+    assert zone_b.system_troubles == [
+        SystemTrouble.LOST_TRANSMITTER,
+        SystemTrouble.FIRE,
+    ]
+    assert zones[1].system_troubles == []
+    callback_a.assert_called_once_with(
+        zone_a, {"system_troubles": zone_a.system_troubles}
+    )
+    callback_b.assert_called_once_with(
+        zone_b, {"system_troubles": zone_b.system_troubles}
+    )
+    assert panel.system_trouble_status == (
+        "AC Fail, Box Tamper zone 1, Transmitter Low Battery zone 1, "
+        "Security Alert zone 1, Lost Transmitter zone 107, Fire zone 107"
+    )
+
+    # Multiple reports may be identical; update only the affected zones.
+    receive(
+        {
+            SystemTrouble.AC_FAIL: None,
+            SystemTrouble.BOX_TAMPER: 1,
+            SystemTrouble.TRANSMITTER_LOW_BATTERY: 1,
+            SystemTrouble.SECURITY_ALERT: 1,
+            SystemTrouble.LOST_TRANSMITTER: 107,
+            SystemTrouble.FIRE: 107,
+        }
+    )
+    assert callback_a.call_count == callback_b.call_count == 1
+
+    # One condition clears; the other moves to the second zone.
+    receive({SystemTrouble.BOX_TAMPER: 1, SystemTrouble.TRANSMITTER_LOW_BATTERY: 107})
+    assert zone_a.system_troubles == [SystemTrouble.BOX_TAMPER]
+    assert zone_b.system_troubles == [SystemTrouble.TRANSMITTER_LOW_BATTERY]
+    assert callback_a.call_count == callback_b.call_count == 2
+
+    receive({SystemTrouble.AC_FAIL: None})
+    assert zone_a.system_troubles == zone_b.system_troubles == []
+    assert callback_a.call_count == callback_b.call_count == 3
+    assert panel.system_trouble_status == "AC Fail"
+    receive({})
+    assert callback_a.call_count == callback_b.call_count == 3
+    assert panel.system_trouble_status == ""
+    assert all(zone.system_troubles == [] for zone in zones.elements)
+
+
+@pytest.mark.parametrize("zone_number", [1, 208])
+def test_zone_system_troubles_boundary(zones, zone_number):
+    status = list("0" * 34)
+    status[SystemTrouble.BOX_TAMPER.value] = chr(0x30 + zone_number)
+    zones._ss_handler("".join(status))
+    assert zones[zone_number - 1].system_troubles == [SystemTrouble.BOX_TAMPER]
+    assert sum(bool(zone.system_troubles) for zone in zones.elements) == 1
+
+
+def test_zone_system_troubles_invalid_zone_does_not_wrap(zones, notifier):
+    status = list("0" * 34)
+    status[SystemTrouble.BOX_TAMPER.value] = "/"
+    # Handler-level test: out-of-range values do not alias a valid zone.
+    status[SystemTrouble.FIRE.value] = chr(0x30 + 209)
+    zones._ss_handler("".join(status))
+    assert all(zone.system_troubles == [] for zone in zones.elements)

@@ -3,6 +3,7 @@
 from .connection import Connection
 from .const import (
     Max,
+    SystemTrouble,
     TextDescriptions,
     ZoneAlarmState,
     ZoneLogicalStatus,
@@ -20,6 +21,7 @@ from .message import (
     zv_encode,
 )
 from .notify import Notifier
+from .troubles import decode_system_troubles
 
 
 class Zone(Element):
@@ -34,6 +36,7 @@ class Zone(Element):
         self.voltage = 0
         self.temperature = -60
         self.triggered_alarm = False
+        self.system_troubles: list[SystemTrouble] = []
 
     def __str__(self) -> str:
         return (
@@ -65,6 +68,7 @@ class Zones(Elements[Zone]):
         notifier.attach("AZ", self._az_handler)
         notifier.attach("LW", self._lw_handler)
         notifier.attach("ST", self._st_handler)
+        notifier.attach("SS", self._ss_handler)
         notifier.attach("ZB", self._zb_handler)
         notifier.attach("ZC", self._zc_handler)
         notifier.attach("ZD", self._zd_handler)
@@ -93,6 +97,17 @@ class Zones(Elements[Zone]):
             zone = self.elements[i]
             if zone_temps[zone.index] > -60:
                 zone.setattr("temperature", zone_temps[zone.index], True)
+
+    def _ss_handler(self, system_trouble_status: str) -> None:
+        troubles, _ = decode_system_troubles(system_trouble_status)
+        by_zone: dict[int, list[SystemTrouble]] = {}
+        for trouble, zone_number in troubles.items():
+            if zone_number is not None and 1 <= zone_number <= len(self.elements):
+                by_zone.setdefault(zone_number, []).append(trouble)
+
+        for zone in self.elements:
+            # SS is a full snapshot; empty lists clear conditions no longer reported.
+            zone.setattr("system_troubles", by_zone.get(zone.index + 1, []), True)
 
     def _st_handler(self, group: int, device: int, temperature: int) -> None:
         if group == 0:

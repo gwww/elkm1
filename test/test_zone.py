@@ -130,10 +130,10 @@ def test_zone_system_troubles_snapshot_and_callbacks(zones, notifier):
 
 
 @pytest.mark.parametrize("zone_number", [1, 208])
-def test_zone_system_troubles_boundary(zones, zone_number):
+def test_zone_system_troubles_boundary(zones, notifier, zone_number):
     status = list("0" * 34)
     status[SystemTrouble.BOX_TAMPER.value] = chr(0x30 + zone_number)
-    zones._ss_handler("".join(status))
+    rx_msg("SS", "".join(status), notifier)
     assert zones[zone_number - 1].system_troubles == [SystemTrouble.BOX_TAMPER]
     assert sum(bool(zone.system_troubles) for zone in zones.elements) == 1
 
@@ -141,7 +141,7 @@ def test_zone_system_troubles_boundary(zones, zone_number):
 def test_zone_system_troubles_invalid_zone_does_not_wrap(zones, notifier):
     status = list("0" * 34)
     status[SystemTrouble.BOX_TAMPER.value] = "/"
-    # Handler-level test: out-of-range values do not alias a valid zone.
+    # Out-of-range values must not alias a valid zone.
     status[SystemTrouble.FIRE.value] = chr(0x30 + 209)
-    zones._ss_handler("".join(status))
+    rx_msg("SS", "".join(status), notifier)
     assert all(zone.system_troubles == [] for zone in zones.elements)

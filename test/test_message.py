@@ -205,3 +205,24 @@ def test_zv_encode():
 
 def test_ua_encode():
     assert m.ua_encode(654321) == ("0Cua65432100", "UA")
+
+
+def test_ss_decode_distinguishes_panel_trouble_from_zone_one():
+    status = list("0" * 34)
+    status[0] = "1"  # AC fail: panel-wide.
+    status[1] = "1"  # Box tamper: zone 1, not bool True.
+    status[8] = "1"  # Reserved position.
+    status[20] = chr(0x30 + 208)
+    result = m.ss_decode(f"28SS{''.join(status)}0000")["system_troubles"]
+    assert len(result) == 34
+    assert result[0] is True
+    assert type(result[1]) is int
+    assert result[1] == 1
+    assert result[8] is None
+    assert result[20] == 208
+    assert all(value is None for i, value in enumerate(result) if i not in (0, 1, 20))
+
+
+def test_ss_decode_rejects_incomplete_status():
+    with pytest.raises(ValueError, match="Incomplete system trouble status"):
+        m.ss_decode("00SS00000000")

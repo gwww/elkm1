@@ -21,7 +21,6 @@ from .message import (
     zv_encode,
 )
 from .notify import Notifier
-from .troubles import decode_system_troubles
 
 
 class Zone(Element):
@@ -98,11 +97,16 @@ class Zones(Elements[Zone]):
             if zone_temps[zone.index] > -60:
                 zone.setattr("temperature", zone_temps[zone.index], True)
 
-    def _ss_handler(self, system_trouble_status: str) -> None:
-        troubles, _ = decode_system_troubles(system_trouble_status)
+    def _ss_handler(self, system_troubles: list[int | bool | None]) -> None:
         by_zone: dict[int, list[SystemTrouble]] = {}
-        for trouble, zone_number in troubles.items():
-            if zone_number is not None and 1 <= zone_number <= len(self.elements):
+        for trouble in SystemTrouble:
+            zone_number = system_troubles[trouble.value]
+            # bool is a subclass of int: True is a panel trouble, not zone 1.
+            if (
+                isinstance(zone_number, int)
+                and not isinstance(zone_number, bool)
+                and 1 <= zone_number <= len(self.elements)
+            ):
                 by_zone.setdefault(zone_number, []).append(trouble)
 
         for zone in self.elements:

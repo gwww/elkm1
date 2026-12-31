@@ -9,7 +9,6 @@ from .const import ElkRPStatus, SystemTrouble
 from .elements import Element
 from .message import lw_encode, rw_encode, sp_encode, ss_encode, sw_encode, vn_encode
 from .notify import Notifier
-from .troubles import decode_system_troubles
 
 
 class Panel(Element):
@@ -65,10 +64,50 @@ class Panel(Element):
     def _xk_handler(self, real_time_clock: str) -> None:
         self.setattr("real_time_clock", real_time_clock, True)
 
-    def _ss_handler(self, system_trouble_status: str) -> None:
-        troubles, status = decode_system_troubles(system_trouble_status)
+    def _ss_handler(self, system_troubles: list[int | bool | None]) -> None:
+        labels = {
+            SystemTrouble.AC_FAIL: "AC Fail",
+            SystemTrouble.BOX_TAMPER: "Box Tamper",
+            SystemTrouble.FAIL_TO_COMMUNICATE: "Fail To Communicate",
+            SystemTrouble.EEPROM_MEMORY_ERROR: "EEProm Memory Error",
+            SystemTrouble.LOW_BATTERY_CONTROL: "Low Battery Control",
+            SystemTrouble.TRANSMITTER_LOW_BATTERY: "Transmitter Low Battery",
+            SystemTrouble.OVER_CURRENT: "Over Current",
+            SystemTrouble.TELEPHONE_FAULT: "Telephone Fault",
+            SystemTrouble.OUTPUT_2: "Output 2",
+            SystemTrouble.MISSING_KEYPAD: "Missing Keypad",
+            SystemTrouble.ZONE_EXPANDER: "Zone Expander",
+            SystemTrouble.OUTPUT_EXPANDER: "Output Expander",
+            SystemTrouble.ELKRP_REMOTE_ACCESS: "ELKRP Remote Access",
+            SystemTrouble.COMMON_AREA_NOT_ARMED: "Common Area Not Armed",
+            SystemTrouble.FLASH_MEMORY_ERROR: "Flash Memory Error",
+            SystemTrouble.SECURITY_ALERT: "Security Alert",
+            SystemTrouble.SERIAL_PORT_EXPANDER: "Serial Port Expander",
+            SystemTrouble.LOST_TRANSMITTER: "Lost Transmitter",
+            SystemTrouble.GE_SMOKE_CLEANME: "GE Smoke CleanMe",
+            SystemTrouble.ETHERNET: "Ethernet",
+            SystemTrouble.DISPLAY_MESSAGE_IN_KEYPAD_LINE_1: (
+                "Display Message In Keypad Line 1"
+            ),
+            SystemTrouble.DISPLAY_MESSAGE_IN_KEYPAD_LINE_2: (
+                "Display Message In Keypad Line 2"
+            ),
+            SystemTrouble.FIRE: "Fire",
+        }
+        troubles: dict[SystemTrouble, int | None] = {}
+        statuses: list[str] = []
+        for condition, label in labels.items():
+            value = system_troubles[condition.value]
+            if value is None:
+                continue
+            if value is True:
+                troubles[condition] = None
+                statuses.append(label)
+            else:
+                troubles[condition] = value
+                statuses.append(f"{label} zone {value}")
         self.setattr("system_troubles", troubles, False)
-        self.setattr("system_trouble_status", status, True)
+        self.setattr("system_trouble_status", ", ".join(statuses), True)
 
     def _rp_handler(self, remote_programming_status: ElkRPStatus) -> None:
         if remote_programming_status == ElkRPStatus.DISCONNECTED:

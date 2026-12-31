@@ -35,6 +35,7 @@ from .const import (
     FunctionKeys,
     Max,
     SettingFormat,
+    SystemTrouble,
     ThermostatFan,
     ThermostatMode,
     ThermostatSetting,
@@ -278,9 +279,30 @@ def sd_decode(msg: str) -> dict[str, Any]:
     }
 
 
-def ss_decode(msg: str) -> dict[str, str]:
-    """SS: System status."""
-    return {"system_trouble_status": msg[4:-2]}
+def ss_decode(msg: str) -> dict[str, list[int | bool | None]]:
+    """SS: System status, indexed by trouble position.
+
+    None denotes no trouble, True an unlocalized trouble, and an integer
+    denotes a one-based zone number. Reserved positions remain None.
+    """
+    status = msg[4:-2]
+    troubles: list[int | bool | None] = [None] * (SystemTrouble.FIRE.value + 1)
+    if len(status) < len(troubles):
+        raise ValueError("Incomplete system trouble status")
+    zone_encoded = {
+        SystemTrouble.BOX_TAMPER,
+        SystemTrouble.TRANSMITTER_LOW_BATTERY,
+        SystemTrouble.SECURITY_ALERT,
+        SystemTrouble.LOST_TRANSMITTER,
+        SystemTrouble.FIRE,
+    }
+    for condition in SystemTrouble:
+        value = status[condition.value]
+        if value != "0":
+            troubles[condition.value] = (
+                ord(value) - 0x30 if condition in zone_encoded else True
+            )
+    return {"system_troubles": troubles}
 
 
 def st_decode(msg: str) -> dict[str, int]:

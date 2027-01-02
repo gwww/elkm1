@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from .connection import Connection
-from .const import ElkRPStatus
+from .const import ElkRPStatus, SystemTrouble
 from .elements import Element
 from .message import lw_encode, rw_encode, sp_encode, ss_encode, sw_encode, vn_encode
 from .notify import Notifier
@@ -62,39 +62,16 @@ class Panel(Element):
     def _xk_handler(self, real_time_clock: str) -> None:
         self.setattr("real_time_clock", real_time_clock, True)
 
-    def _ss_handler(self, system_trouble_status: str) -> None:
-        def _get_status(index: int, trouble: str, zone_encoded: bool = False) -> None:
-            if system_trouble_status[index] != "0":
-                if zone_encoded:
-                    zone = ord(system_trouble_status[index]) - 0x30
-                    statuses.append(f"{trouble} zone {zone}")
-                else:
-                    statuses.append(trouble)
-
+    def _ss_handler(self, system_troubles: list[int | bool | None]) -> None:
         statuses: list[str] = []
-        _get_status(0, "AC Fail")
-        _get_status(1, "Box Tamper", True)
-        _get_status(2, "Fail To Communicate")
-        _get_status(3, "EEProm Memory Error")
-        _get_status(4, "Low Battery Control")
-        _get_status(5, "Transmitter Low Battery", True)
-        _get_status(6, "Over Current")
-        _get_status(7, "Telephone Fault")
-        _get_status(9, "Output 2")
-        _get_status(10, "Missing Keypad")
-        _get_status(11, "Zone Expander")
-        _get_status(12, "Output Expander")
-        _get_status(14, "ELKRP Remote Access")
-        _get_status(16, "Common Area Not Armed")
-        _get_status(17, "Flash Memory Error")
-        _get_status(18, "Security Alert", True)
-        _get_status(19, "Serial Port Expander")
-        _get_status(20, "Lost Transmitter", True)
-        _get_status(21, "GE Smoke CleanMe")
-        _get_status(22, "Ethernet")
-        _get_status(31, "Display Message In Keypad Line 1")
-        _get_status(32, "Display Message In Keypad Line 2")
-        _get_status(33, "Fire", True)
+        for condition in SystemTrouble:
+            value = system_troubles[condition.value]
+            if value is None:
+                continue
+            if value is True:
+                statuses.append(condition.label)
+            else:
+                statuses.append(f"{condition.label} zone {value}")
         self.setattr("system_trouble_status", ", ".join(statuses), True)
 
     def _rp_handler(self, remote_programming_status: ElkRPStatus) -> None:

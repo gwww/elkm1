@@ -24,7 +24,12 @@ from .notify import Notifier
 
 
 class Zone(Element):
-    """Class representing a Zone"""
+    """Class representing a Zone.
+
+    system_troubles contains current SS-reported conditions for this zone.
+    SS identifies at most one zone per condition, so the list is not a
+    complete inventory of physical troubles on the zone.
+    """
 
     def __init__(self, index: int, connection: Connection, notifier: Notifier) -> None:
         super().__init__(index, connection, notifier)
@@ -103,14 +108,17 @@ class Zones(Elements[Zone]):
             zone_number = system_troubles[trouble.value]
             # bool is a subclass of int: True is a panel trouble, not zone 1.
             if (
-                isinstance(zone_number, int)
+                trouble.has_zone_number
+                and isinstance(zone_number, int)
                 and not isinstance(zone_number, bool)
                 and 1 <= zone_number <= len(self.elements)
             ):
                 by_zone.setdefault(zone_number, []).append(trouble)
 
         for zone in self.elements:
-            # SS is a full snapshot; empty lists clear conditions no longer reported.
+            # Keep the conditions reported by this SS message, not inferred faults.
+            # The panel reports at most one zone per condition; clearing the list
+            # does not necessarily imply the corresponding physical fault cleared.
             zone.setattr("system_troubles", by_zone.get(zone.index + 1, []), True)
 
     def _st_handler(self, group: int, device: int, temperature: int) -> None:

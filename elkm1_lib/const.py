@@ -419,31 +419,41 @@ class SettingFormat(Enum):
 
 
 class SystemTrouble(Enum):
-    """Trouble conditions indexed by their position in the SS message."""
+    """Trouble conditions indexed by their zero-based position in the SS message."""
 
-    AC_FAIL = 0
-    BOX_TAMPER = 1
-    FAIL_TO_COMMUNICATE = 2
-    EEPROM_MEMORY_ERROR = 3
-    LOW_BATTERY_CONTROL = 4
-    TRANSMITTER_LOW_BATTERY = 5
-    OVER_CURRENT = 6
-    TELEPHONE_FAULT = 7
-    OUTPUT_2 = 9
-    MISSING_KEYPAD = 10
-    ZONE_EXPANDER = 11
-    OUTPUT_EXPANDER = 12
-    ELKRP_REMOTE_ACCESS = 14
-    COMMON_AREA_NOT_ARMED = 16
-    FLASH_MEMORY_ERROR = 17
-    SECURITY_ALERT = 18
-    SERIAL_PORT_EXPANDER = 19
-    LOST_TRANSMITTER = 20
-    GE_SMOKE_CLEANME = 21
-    ETHERNET = 22
-    DISPLAY_MESSAGE_IN_KEYPAD_LINE_1 = 31
-    DISPLAY_MESSAGE_IN_KEYPAD_LINE_2 = 32
-    FIRE = 33
+    label: str
+    has_zone_number: bool
+
+    def __new__(cls, offset: int, label: str, has_zone_number: bool) -> "SystemTrouble":
+        member = object.__new__(cls)
+        member._value_ = offset
+        member.label = label
+        member.has_zone_number = has_zone_number
+        return member
+
+    AC_FAIL = (0, "AC Fail", False)
+    BOX_TAMPER = (1, "Box Tamper", True)
+    FAIL_TO_COMMUNICATE = (2, "Fail To Communicate", False)
+    EEPROM_MEMORY_ERROR = (3, "EEProm Memory Error", False)
+    LOW_BATTERY_CONTROL = (4, "Low Battery Control", False)
+    TRANSMITTER_LOW_BATTERY = (5, "Transmitter Low Battery", True)
+    OVER_CURRENT = (6, "Over Current", False)
+    TELEPHONE_FAULT = (7, "Telephone Fault", False)
+    OUTPUT_2 = (9, "Output 2", False)
+    MISSING_KEYPAD = (10, "Missing Keypad", False)
+    ZONE_EXPANDER = (11, "Zone Expander", False)
+    OUTPUT_EXPANDER = (12, "Output Expander", False)
+    ELKRP_REMOTE_ACCESS = (14, "ELKRP Remote Access", False)
+    COMMON_AREA_NOT_ARMED = (16, "Common Area Not Armed", False)
+    FLASH_MEMORY_ERROR = (17, "Flash Memory Error", False)
+    SECURITY_ALERT = (18, "Security Alert", True)
+    SERIAL_PORT_EXPANDER = (19, "Serial Port Expander", False)
+    LOST_TRANSMITTER = (20, "Lost Transmitter", True)
+    GE_SMOKE_CLEANME = (21, "GE Smoke CleanMe", False)
+    ETHERNET = (22, "Ethernet", False)
+    DISPLAY_MESSAGE_IN_KEYPAD_LINE_1 = (31, "Display Message In Keypad Line 1", False)
+    DISPLAY_MESSAGE_IN_KEYPAD_LINE_2 = (32, "Display Message In Keypad Line 2", False)
+    FIRE = (33, "Fire", True)
 
 
 class ElkRPStatus(Enum):

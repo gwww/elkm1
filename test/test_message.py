@@ -226,3 +226,18 @@ def test_ss_decode_distinguishes_panel_trouble_from_zone_one():
 def test_ss_decode_rejects_incomplete_status():
     with pytest.raises(ValueError, match="Incomplete system trouble status"):
         m.ss_decode("00SS00000000")
+
+
+def test_ss_decode_sparse_offsets_and_reserved_gaps():
+    status = "1" * 34
+    result = m.ss_decode(f"28SS{status}0000")["system_troubles"]
+    boolean_offsets = {0, 2, 3, 4, 6, 7, 9, 10, 11, 12, 14, 16, 17, 19, 21, 22, 31, 32}
+    zone_offsets = {1, 5, 18, 20, 33}
+    for index, value in enumerate(result):
+        if index in boolean_offsets:
+            assert value is True
+        elif index in zone_offsets:
+            assert type(value) is int
+            assert value == 1
+        else:
+            assert value is None

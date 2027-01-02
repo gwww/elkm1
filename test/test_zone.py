@@ -145,3 +145,70 @@ def test_zone_system_troubles_invalid_zone_does_not_wrap(zones, notifier):
     status[SystemTrouble.FIRE.value] = chr(0x30 + 209)
     rx_msg("SS", "".join(status), notifier)
     assert all(zone.system_troubles == [] for zone in zones.elements)
+
+
+def test_zone_system_trouble_moves_reported_zone_one_to_four(zones, notifier):
+    panel = Panel(Mock(), notifier)
+    first, fourth = zones[0], zones[3]
+    first_observer, fourth_observer, panel_observer = Mock(), Mock(), Mock()
+    first.add_callback(first_observer)
+    fourth.add_callback(fourth_observer)
+    panel.add_callback(panel_observer)
+
+    def receive(box_tamper_zone):
+        status = list("0" * 34)
+        status[0] = "1"  # Panel trouble, not zone 1.
+        status[1] = chr(0x30 + box_tamper_zone)
+        status[5] = "1"  # An independent zone 1 trouble persists.
+        rx_msg("SS", "".join(status), notifier)
+
+    receive(1)
+    assert first.system_troubles == [
+        SystemTrouble.BOX_TAMPER,
+        SystemTrouble.TRANSMITTER_LOW_BATTERY,
+    ]
+    assert fourth.system_troubles == []
+    assert panel.system_trouble_status == (
+        "AC Fail, Box Tamper zone 1, Transmitter Low Battery zone 1"
+    )
+    first_observer.assert_called_once()
+    fourth_observer.assert_not_called()
+    panel_observer.assert_called_once_with(
+        panel, {"system_trouble_status": panel.system_trouble_status}
+    )
+
+    receive(4)
+    assert first.system_troubles == [SystemTrouble.TRANSMITTER_LOW_BATTERY]
+    assert fourth.system_troubles == [SystemTrouble.BOX_TAMPER]
+    assert first_observer.call_count == panel_observer.call_count == 2
+    fourth_observer.assert_called_once_with(
+        fourth, {"system_troubles": [SystemTrouble.BOX_TAMPER]}
+    )
+    assert panel.system_trouble_status == (
+        "AC Fail, Box Tamper zone 4, Transmitter Low Battery zone 1"
+    )
+    receive(4)
+    assert first_observer.call_count == panel_observer.call_count == 2
+    assert fourth_observer.call_count == 1
+
+    receive(0)
+    assert first.system_troubles == [SystemTrouble.TRANSMITTER_LOW_BATTERY]
+    assert fourth.system_troubles == []
+    assert first_observer.call_count == 2
+    assert fourth_observer.call_count == 2
+    fourth_observer.assert_called_with(fourth, {"system_troubles": []})
+    assert panel.system_trouble_status == "AC Fail, Transmitter Low Battery zone 1"
+    assert panel_observer.call_count == 3
+
+
+def test_zone_system_troubles_invalid_report_preserves_legacy_status(zones, notifier):
+    panel = Panel(Mock(), notifier)
+    status = list("0" * 34)
+    status[1] = "1"
+    rx_msg("SS", "".join(status), notifier)
+    assert zones[0].system_troubles == [SystemTrouble.BOX_TAMPER]
+    status[1] = "/"  # -1: malformed, not a valid zone.
+    status[33] = chr(0x30 + 209)  # Too large.
+    rx_msg("SS", "".join(status), notifier)
+    assert all(zone.system_troubles == [] for zone in zones.elements)
+    assert panel.system_trouble_status == "Box Tamper zone -1, Fire zone 209"

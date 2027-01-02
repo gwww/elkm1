@@ -16,28 +16,25 @@ def test_system_trouble_status_no_trouble():
     panel = Panel(Mock(), Mock())
     _report(panel, "0000000000000000000000000000000000")
     assert panel.system_trouble_status == ""
-    assert panel.system_troubles == {}
+    assert not hasattr(panel, "system_troubles")
 
 
 def test_system_trouble_status_boolean_status():
     panel = Panel(Mock(), Mock())
     _report(panel, "1000000000000000000000000000000000")
     assert panel.system_trouble_status == "AC Fail"
-    assert panel.system_troubles == {SystemTrouble.AC_FAIL: None}
 
 
 def test_system_trouble_status_zone_trouble():
     panel = Panel(Mock(), Mock())
     _report(panel, "0900000000000000000000000000000000")
     assert panel.system_trouble_status == "Box Tamper zone 9"
-    assert panel.system_troubles == {SystemTrouble.BOX_TAMPER: 9}
 
 
 def test_system_trouble_status_last_trouble():
     panel = Panel(Mock(), Mock())
     _report(panel, "0000000000000000000000000000000005")
     assert panel.system_trouble_status == "Fire zone 5"
-    assert panel.system_troubles == {SystemTrouble.FIRE: 5}
 
 
 def test_system_trouble_status_multiple_troubles():
@@ -46,11 +43,6 @@ def test_system_trouble_status_multiple_troubles():
     assert (
         panel.system_trouble_status == "AC Fail, Box Tamper zone 7, Low Battery Control"
     )
-    assert panel.system_troubles == {
-        SystemTrouble.AC_FAIL: None,
-        SystemTrouble.BOX_TAMPER: 7,
-        SystemTrouble.LOW_BATTERY_CONTROL: None,
-    }
 
 
 @pytest.mark.parametrize("zone", [7, 107])
@@ -60,10 +52,6 @@ def test_system_troubles_zone_encoding(zone):
     status[5] = chr(0x30 + zone)
     status[20] = chr(0x30 + zone)
     _report(panel, "".join(status))
-    assert panel.system_troubles == {
-        SystemTrouble.TRANSMITTER_LOW_BATTERY: zone,
-        SystemTrouble.LOST_TRANSMITTER: zone,
-    }
     assert panel.system_trouble_status == (
         f"Transmitter Low Battery zone {zone}, Lost Transmitter zone {zone}"
     )
@@ -78,7 +66,6 @@ def test_system_troubles_notifications_and_clearing():
     observer.assert_called_once_with(
         panel,
         {
-            "system_troubles": {SystemTrouble.AC_FAIL: None},
             "system_trouble_status": "AC Fail",
         },
     )
@@ -87,12 +74,9 @@ def test_system_troubles_notifications_and_clearing():
     assert observer.call_count == 1
 
     _report(panel, "0000000000000000000000000000000000")
-    assert panel.system_troubles == {}
     assert panel.system_trouble_status == ""
     assert observer.call_count == 2
-    observer.assert_called_with(
-        panel, {"system_troubles": {}, "system_trouble_status": ""}
-    )
+    observer.assert_called_with(panel, {"system_trouble_status": ""})
 
 
 @pytest.mark.parametrize(
@@ -136,12 +120,16 @@ def test_system_troubles_notifications_and_clearing():
 def test_system_trouble_legacy_mapping(index, condition, label, zone):
     panel = Panel(Mock(), Mock())
     status = list("0" * 34)
+    assert type(condition.value) is int
+    assert condition.value == index
+    assert SystemTrouble(index) is condition
+    assert condition.label == label
+    assert condition.has_zone_number is (zone is not None)
     status[index] = chr(0x30 + zone) if zone is not None else "1"
     _report(panel, "".join(status))
     assert panel.system_trouble_status == (
         f"{label} zone {zone}" if zone is not None else label
     )
-    assert panel.system_troubles == {condition: zone}
 
 
 def test_system_troubles_through_wire_decode_and_notifier():
@@ -165,27 +153,20 @@ def test_system_troubles_through_wire_decode_and_notifier():
 
     receive(7, True)
     assert panel.system_trouble_status == "AC Fail, Transmitter Low Battery zone 7"
-    assert panel.system_troubles == {
-        SystemTrouble.AC_FAIL: None,
-        SystemTrouble.TRANSMITTER_LOW_BATTERY: 7,
-    }
     assert observer.call_count == 1
     receive(7, True)
     assert observer.call_count == 1
     receive(9, False)
     assert panel.system_trouble_status == "Transmitter Low Battery zone 9"
-    assert panel.system_troubles == {SystemTrouble.TRANSMITTER_LOW_BATTERY: 9}
     observer.assert_called_with(
         panel,
         {
-            "system_troubles": {SystemTrouble.TRANSMITTER_LOW_BATTERY: 9},
             "system_trouble_status": "Transmitter Low Battery zone 9",
         },
     )
     assert observer.call_count == 2
     receive(0, False)
     assert panel.system_trouble_status == ""
-    assert panel.system_troubles == {}
     assert observer.call_count == 3
     receive(0, False)
     assert observer.call_count == 3

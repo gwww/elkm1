@@ -286,21 +286,15 @@ def ss_decode(msg: str) -> dict[str, list[int | bool | None]]:
     denotes a one-based zone number. Reserved positions remain None.
     """
     status = msg[4:-2]
-    troubles: list[int | bool | None] = [None] * (SystemTrouble.FIRE.value + 1)
+    size = max(condition.value for condition in SystemTrouble) + 1
+    troubles: list[int | bool | None] = [None] * size
     if len(status) < len(troubles):
         raise ValueError("Incomplete system trouble status")
-    zone_encoded = {
-        SystemTrouble.BOX_TAMPER,
-        SystemTrouble.TRANSMITTER_LOW_BATTERY,
-        SystemTrouble.SECURITY_ALERT,
-        SystemTrouble.LOST_TRANSMITTER,
-        SystemTrouble.FIRE,
-    }
     for condition in SystemTrouble:
         value = status[condition.value]
         if value != "0":
             troubles[condition.value] = (
-                ord(value) - 0x30 if condition in zone_encoded else True
+                ord(value) - 0x30 if condition.has_zone_number else True
             )
     return {"system_troubles": troubles}
 
